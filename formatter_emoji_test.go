@@ -40,8 +40,7 @@ func TestResolveMatrixEmoji(t *testing.T) {
 
 	br.Config.Bridge.PublicAddress = "https://bridge.example.com"
 	link := br.resolveMatrixEmoji(mxc, "party")
-	assert.Contains(t, link, "[party](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/")
-	assert.Contains(t, link, "?lossless=true&name=party&size=48)")
+	assert.Regexp(t, `^\[party\]\(https://bridge\.example\.com/mautrix-discord/emojis/\d+\.png/example\.com/abc/[A-Za-z0-9_-]+\?lossless=true&name=party&size=48\)$`, link)
 
 	link = br.resolveMatrixEmoji(mxc, "neofox_googly_woozy")
 	assert.Contains(t, link, "[neofox_googly_woozy](")
@@ -59,7 +58,7 @@ func TestDiscordImageConverter(t *testing.T) {
 	br.Config.Bridge.CustomEmojiMessages = true
 	assert.Equal(t, "", br.discordImageConverter("mxc://example.com/abc", ":party:", "", "", "", false))
 	link := br.discordImageConverter("mxc://example.com/abc", ":party:", "Party", "32", "32", true)
-	assert.Contains(t, link, "[party](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/")
+	assert.Regexp(t, `^\[party\]\(https://bridge\.example\.com/mautrix-discord/emojis/\d+\.png/example\.com/abc/[A-Za-z0-9_-]+\?`, link)
 	assert.Equal(t, ":party:", br.discordImageConverter("https://example.com/emoji.png", ":party:", "", "", "", true))
 
 	br.Config.Bridge.PublicAddress = ""
@@ -83,8 +82,7 @@ func TestParseMatrixHTMLWithEmoji(t *testing.T) {
 		FormattedBody: `<p>hi <img data-mx-emoticon src="mxc://example.com/abc" alt=":party:"> there</p>`,
 	}
 	parsed, _ := portal.parseMatrixHTML(content, nil)
-	assert.Contains(t, parsed, "hi [party](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/")
-	assert.Contains(t, parsed, " there")
+	assert.Regexp(t, `hi \[party\]\(https://bridge\.example\.com/mautrix-discord/emojis/\d+\.png/example\.com/abc/[A-Za-z0-9_-]+\?lossless=true&name=party&size=48\) there`, parsed)
 	assert.NotContains(t, parsed, "<img")
 
 	content.FormattedBody = `<p><img data-mx-emoticon src="mxc://example.com/abc" alt=":party:"> <img data-mx-emoticon src="mxc://example.com/def" alt=":wave:"></p>`

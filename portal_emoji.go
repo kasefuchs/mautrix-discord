@@ -29,7 +29,7 @@ func (br *DiscordBridge) makeEmojiProxyURL(mxc id.ContentURI, name string) strin
 	if br == nil || br.Config == nil || br.Config.Bridge.PublicAddress == "" || mxc.IsEmpty() {
 		return ""
 	}
-	base := br.makeMediaProxyURL(mxc)
+	base := br.makeMediaProxyURLForPrefix(mxc, mediaProxyPrefixEmojis)
 	if base == "" {
 		return ""
 	}

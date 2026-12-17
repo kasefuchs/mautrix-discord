@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,16 +37,15 @@ func TestResolveMatrixSticker(t *testing.T) {
 
 	br.Config.Bridge.CustomStickerMessages = true
 	link := br.resolveMatrixSticker(content)
-	assert.True(t, strings.HasPrefix(link, "[Fox Donut](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/"))
-	assert.True(t, strings.HasSuffix(link, "?lossless=true&name=Fox+Donut&size=160)"))
+	assert.Regexp(t, `^\[Fox Donut\]\(https://bridge\.example\.com/mautrix-discord/stickers/\d+\.png/example\.com/abc/[A-Za-z0-9_-]+\?lossless=true&name=Fox\+Donut&size=160\)$`, link)
 
 	content.Body = "Fox [Donut]"
 	link = br.resolveMatrixSticker(content)
-	assert.True(t, strings.HasPrefix(link, `[Fox \[Donut\]](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/`))
+	assert.Regexp(t, `^\[Fox \\\[Donut\\\]\]\(https://bridge\.example\.com/mautrix-discord/stickers/\d+\.png/example\.com/abc/[A-Za-z0-9_-]+\?`, link)
 
 	content.Body = "neofox_googly_woozy"
 	link = br.resolveMatrixSticker(content)
-	assert.True(t, strings.HasPrefix(link, "[neofox_googly_woozy](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/"))
+	assert.Regexp(t, `^\[neofox_googly_woozy\]\(https://bridge\.example\.com/mautrix-discord/stickers/\d+\.png/example\.com/abc/[A-Za-z0-9_-]+\?`, link)
 
 	content.URL = "https://example.com/sticker.png"
 	assert.Equal(t, "", br.resolveMatrixSticker(content))

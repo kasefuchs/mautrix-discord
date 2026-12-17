@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1625,12 +1626,30 @@ func (br *DiscordBridge) hashMediaProxyURL(mxc id.ContentURI) (string, []byte) {
 	return path, checksum.Sum(nil)
 }
 
+const (
+	mediaProxyPrefixAvatar   = "avatar"
+	mediaProxyPrefixEmojis   = "emojis"
+	mediaProxyPrefixStickers = "stickers"
+)
+
 func (br *DiscordBridge) makeMediaProxyURL(mxc id.ContentURI) string {
+	return br.makeMediaProxyURLForPrefix(mxc, mediaProxyPrefixAvatar)
+}
+
+func (br *DiscordBridge) makeMediaProxyURLForPrefix(mxc id.ContentURI, prefix string) string {
 	if br.Config.Bridge.PublicAddress == "" {
 		return ""
 	}
 	path, checksum := br.hashMediaProxyURL(mxc)
-	return br.Config.Bridge.PublicAddress + path + base64.RawURLEncoding.EncodeToString(checksum)
+	encodedChecksum := base64.RawURLEncoding.EncodeToString(checksum)
+	if prefix == mediaProxyPrefixAvatar {
+		return br.Config.Bridge.PublicAddress + path + encodedChecksum
+	}
+	// FakeNitro only recognizes emoji/sticker links when the URL contains
+	// /emojis/<numeric id>.(png|webp|gif) or /stickers/<numeric id>.
+	numericID := binary.BigEndian.Uint64(checksum[:8])
+	return fmt.Sprintf("%s/mautrix-discord/%s/%d.png/%s/%s/%s",
+		br.Config.Bridge.PublicAddress, prefix, numericID, mxc.Homeserver, mxc.FileID, encodedChecksum)
 }
 
 func (portal *Portal) getRelayUserMeta(sender *User) (name, avatarURL string) {

@@ -111,6 +111,9 @@ func (br *DiscordBridge) Start() {
 	}
 	if br.Config.Bridge.PublicAddress != "" {
 		br.AS.Router.HandleFunc("/mautrix-discord/avatar/{server}/{mediaID}/{checksum}", br.serveMediaProxy).Methods(http.MethodGet)
+		for _, prefix := range []string{mediaProxyPrefixEmojis, mediaProxyPrefixStickers} {
+			br.AS.Router.HandleFunc("/mautrix-discord/"+prefix+"/{proxyID}/{server}/{mediaID}/{checksum}", br.serveMediaProxy).Methods(http.MethodGet)
+		}
 	}
 	br.DMA = newDirectMediaAPI(br)
 	br.WaitWebsocketConnected()

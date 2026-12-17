@@ -25,7 +25,7 @@ func (br *DiscordBridge) makeStickerProxyURL(mxc id.ContentURI, name string) str
 	if br == nil || br.Config == nil || br.Config.Bridge.PublicAddress == "" || mxc.IsEmpty() {
 		return ""
 	}
-	base := br.makeMediaProxyURL(mxc)
+	base := br.makeMediaProxyURLForPrefix(mxc, mediaProxyPrefixStickers)
 	if base == "" {
 		return ""
 	}
