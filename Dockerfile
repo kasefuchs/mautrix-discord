@@ -2,9 +2,11 @@ FROM golang:1-alpine3.24 AS builder
 
 RUN apk add --no-cache git ca-certificates build-base su-exec olm-dev
 
-COPY . /build
 WORKDIR /build
-RUN go build -o /usr/bin/mautrix-discord
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN --mount=type=cache,target=/root/.cache/go-build go build -o /usr/bin/mautrix-discord
 
 FROM alpine:3.24
 
