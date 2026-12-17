@@ -51,6 +51,7 @@ type BridgeConfig struct {
 	ResendBridgeInfo            bool `yaml:"resend_bridge_info"`
 	CustomEmojiReactions        bool `yaml:"custom_emoji_reactions"`
 	CustomEmojiMessages         bool `yaml:"custom_emoji_messages"`
+	CustomStickerMessages       bool `yaml:"custom_sticker_messages"`
 	DeletePortalOnChannelDelete bool `yaml:"delete_portal_on_channel_delete"`
 	DeleteGuildOnLeave          bool `yaml:"delete_guild_on_leave"`
 	FederateRooms               bool `yaml:"federate_rooms"`

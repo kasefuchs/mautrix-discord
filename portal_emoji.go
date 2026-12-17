@@ -3,21 +3,26 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 
 	"maunium.net/go/mautrix/id"
 )
 
-func appendEmojiQuery(base, name string) string {
+func appendMediaProxyQuery(base, name string, size int) string {
 	parsed, err := url.Parse(base)
 	if err != nil {
 		return ""
 	}
 	query := parsed.Query()
 	query.Set("name", name)
-	query.Set("size", "48")
+	query.Set("size", strconv.Itoa(size))
 	query.Set("lossless", "true")
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+func appendEmojiQuery(base, name string) string {
+	return appendMediaProxyQuery(base, name, 48)
 }
 
 func (br *DiscordBridge) makeEmojiProxyURL(mxc id.ContentURI, name string) string {

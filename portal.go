@@ -1635,11 +1635,15 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 	var sendReq discordgo.MessageSend
 
 	var description string
+	var stickerLink string
 	if evt.Type == event.EventSticker {
-		content.MsgType = event.MsgImage
-		if mimeData := mimetype.Lookup(content.Info.MimeType); mimeData != nil {
-			description = content.Body
-			content.Body = "sticker" + mimeData.Extension()
+		stickerLink = portal.bridge.resolveMatrixSticker(content)
+		if stickerLink == "" {
+			content.MsgType = event.MsgImage
+			if mimeData := mimetype.Lookup(content.Info.MimeType); mimeData != nil {
+				description = content.Body
+				content.Body = "sticker" + mimeData.Extension()
+			}
 		}
 	}
 
@@ -1665,68 +1669,77 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 			}
 		}
 	}
-	switch content.MsgType {
-	case event.MsgText, event.MsgEmote, event.MsgNotice:
-		sendReq.Content, sendReq.AllowedMentions = portal.parseMatrixHTML(content, parseAllowedLinkPreviews(evt.Content.Raw))
-		if content.MsgType == event.MsgEmote {
-			sendReq.Content = fmt.Sprintf("_%s_", sendReq.Content)
+	if stickerLink != "" {
+		sendReq.Content = stickerLink
+		sendReq.AllowedMentions = &discordgo.MessageAllowedMentions{
+			Parse:       []discordgo.AllowedMentionType{},
+			Users:       []string{},
+			RepliedUser: true,
 		}
-	case event.MsgAudio, event.MsgFile, event.MsgImage, event.MsgVideo:
-		data, err := downloadMatrixAttachment(portal.MainIntent(), content)
-		if err != nil {
-			go portal.sendMessageMetrics(evt, err, "Error downloading media in")
+	} else {
+		switch content.MsgType {
+		case event.MsgText, event.MsgEmote, event.MsgNotice:
+			sendReq.Content, sendReq.AllowedMentions = portal.parseMatrixHTML(content, parseAllowedLinkPreviews(evt.Content.Raw))
+			if content.MsgType == event.MsgEmote {
+				sendReq.Content = fmt.Sprintf("_%s_", sendReq.Content)
+			}
+		case event.MsgAudio, event.MsgFile, event.MsgImage, event.MsgVideo:
+			data, err := downloadMatrixAttachment(portal.MainIntent(), content)
+			if err != nil {
+				go portal.sendMessageMetrics(evt, err, "Error downloading media in")
+				return
+			}
+			filename := content.Body
+			if content.FileName != "" && content.FileName != content.Body {
+				filename = content.FileName
+				sendReq.Content, sendReq.AllowedMentions = portal.parseMatrixHTML(content, parseAllowedLinkPreviews(evt.Content.Raw))
+			}
+
+			if evt.Content.Raw["page.codeberg.everypizza.msc4193.spoiler"] == true {
+				filename = "SPOILER_" + filename
+			}
+
+			if portal.bridge.Config.Bridge.UseDiscordCDNUpload && !isWebhookSend && sess.IsUser {
+				att := &discordgo.MessageAttachment{
+					ID:                  "0",
+					Filename:            filename,
+					Description:         description,
+					OriginalContentType: content.Info.MimeType,
+				}
+				sendReq.Attachments = []*discordgo.MessageAttachment{att}
+				isClip := false
+				prep, err := sender.Session.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
+					Files: []*discordgo.FilePrepare{{
+						Size: len(data),
+						Name: att.Filename,
+						ID:   sender.NextDiscordUploadID(),
+
+						IsClip:              &isClip,
+						OriginalContentType: att.OriginalContentType,
+					}},
+				}, portal.RefererOpt(threadID))
+				if err != nil {
+					go portal.sendMessageMetrics(evt, err, "Error preparing to reupload media in")
+					return
+				}
+				prepared := prep.Attachments[0]
+				att.UploadedFilename = prepared.UploadFilename
+				err = uploadDiscordAttachment(sender.Session.Client, prepared.UploadURL, data)
+				if err != nil {
+					go portal.sendMessageMetrics(evt, err, "Error reuploading media in")
+					return
+				}
+			} else {
+				sendReq.Files = []*discordgo.File{{
+					Name:        filename,
+					ContentType: content.Info.MimeType,
+					Reader:      bytes.NewReader(data),
+				}}
+			}
+		default:
+			go portal.sendMessageMetrics(evt, fmt.Errorf("%w %q", errUnknownMsgType, content.MsgType), "Ignoring")
 			return
 		}
-		filename := content.Body
-		if content.FileName != "" && content.FileName != content.Body {
-			filename = content.FileName
-			sendReq.Content, sendReq.AllowedMentions = portal.parseMatrixHTML(content, parseAllowedLinkPreviews(evt.Content.Raw))
-		}
-
-		if evt.Content.Raw["page.codeberg.everypizza.msc4193.spoiler"] == true {
-			filename = "SPOILER_" + filename
-		}
-
-		if portal.bridge.Config.Bridge.UseDiscordCDNUpload && !isWebhookSend && sess.IsUser {
-			att := &discordgo.MessageAttachment{
-				ID:                  "0",
-				Filename:            filename,
-				Description:         description,
-				OriginalContentType: content.Info.MimeType,
-			}
-			sendReq.Attachments = []*discordgo.MessageAttachment{att}
-			isClip := false
-			prep, err := sender.Session.ChannelAttachmentCreate(channelID, &discordgo.ReqPrepareAttachments{
-				Files: []*discordgo.FilePrepare{{
-					Size: len(data),
-					Name: att.Filename,
-					ID:   sender.NextDiscordUploadID(),
-
-					IsClip:              &isClip,
-					OriginalContentType: att.OriginalContentType,
-				}},
-			}, portal.RefererOpt(threadID))
-			if err != nil {
-				go portal.sendMessageMetrics(evt, err, "Error preparing to reupload media in")
-				return
-			}
-			prepared := prep.Attachments[0]
-			att.UploadedFilename = prepared.UploadFilename
-			err = uploadDiscordAttachment(sender.Session.Client, prepared.UploadURL, data)
-			if err != nil {
-				go portal.sendMessageMetrics(evt, err, "Error reuploading media in")
-				return
-			}
-		} else {
-			sendReq.Files = []*discordgo.File{{
-				Name:        filename,
-				ContentType: content.Info.MimeType,
-				Reader:      bytes.NewReader(data),
-			}}
-		}
-	default:
-		go portal.sendMessageMetrics(evt, fmt.Errorf("%w %q", errUnknownMsgType, content.MsgType), "Ignoring")
-		return
 	}
 	silentReply := content.Mentions != nil && replyToMXID != "" &&
 		(len(content.Mentions.UserIDs) == 0 || (replyToUser != "" && !slices.Contains(content.Mentions.UserIDs, replyToUser)))
