@@ -150,6 +150,10 @@ bridge:
     # Should incoming custom emoji reactions be bridged as mxc:// URIs?
     # If set to false, custom emoji reactions will be bridged as the shortcode instead, and the image won't be available.
     custom_emoji_reactions: true
+    # Should custom emojis in messages sent from Matrix be bridged to Discord as markdown links?
+    # This requires public_address to be set and reachable by Discord clients. If a link can't be
+    # built, the emoji is sent as a :shortcode: text fallback instead.
+    custom_emoji_messages: true
     # Should the bridge attempt to completely delete portal rooms when a channel is deleted on Discord?
     # If true, the bridge will try to kick Matrix users from the room. Otherwise, the bridge only makes ghosts leave.
     delete_portal_on_channel_delete: false

@@ -1407,6 +1407,19 @@ func (br *DiscordBridge) serveMediaProxy(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	if br.DMA != nil && mxc.Homeserver == br.DMA.cfg.ServerName {
+		if url, expiresAt, err := br.DMA.getMediaURL(r.Context(), mxc.FileID); err == nil {
+			if expiresAt.IsZero() {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else if remaining := time.Until(expiresAt) - 5*time.Minute; remaining > 0 {
+				w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int64(remaining.Seconds())))
+			} else {
+				w.Header().Set("Cache-Control", "no-store")
+			}
+			http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+			return
+		}
+	}
 	reader, err := br.Bot.Download(mxc)
 	if err != nil {
 		br.ZLog.Warn().Err(err).Msg("Failed to download media to proxy")
@@ -1424,6 +1437,7 @@ func (br *DiscordBridge) serveMediaProxy(w http.ResponseWriter, r *http.Request)
 	if n < len(buf) {
 		w.Header().Add("Content-Length", strconv.Itoa(n))
 	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.WriteHeader(http.StatusOK)
 	_, err = w.Write(buf[:n])
 	if err != nil {

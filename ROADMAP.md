@@ -6,7 +6,7 @@
     * [x] Media/files
     * [x] Replies
     * [x] Threads
-    * [ ] Custom emojis
+    * [x] Custom emojis (as markdown links to the media proxy)
   * [x] Message redactions
   * [x] Reactions
     * [x] Unicode emojis

@@ -99,6 +99,7 @@ func (br *DiscordBridge) Init() {
 	br.EventProcessor.On(event.StateTombstone, br.HandleTombstone)
 
 	matrixHTMLParser.PillConverter = br.pillConverter
+	matrixHTMLParser.ImageConverter = br.discordImageConverter
 
 	br.DB = database.New(br.Bridge.DB, br.Log.Sub("Database"))
 	discordLog = br.ZLog.With().Str("component", "discordgo").Logger()
