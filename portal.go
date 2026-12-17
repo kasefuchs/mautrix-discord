@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -853,6 +854,7 @@ func (portal *Portal) handleDiscordMessageUpdate(user *User, msg *discordgo.Mess
 		if len(msg.Components) > 0 {
 			creationMessage.Components = msg.Components
 		}
+		creationMessage.EditedTimestamp = msg.EditedTimestamp
 		// TODO are there other fields that need copying?
 		msg = creationMessage
 	} else {
@@ -863,6 +865,10 @@ func (portal *Portal) handleDiscordMessageUpdate(user *User, msg *discordgo.Mess
 			Str("message_id", msg.ID).
 			Str("author_id", msg.Author.ID).
 			Msg("Dropping edit from relay webhook")
+		return
+	}
+	if msg.EditedTimestamp == nil && !isPlainGifMessage(msg) {
+		log.Debug().Msg("Dropping non-edit message update")
 		return
 	}
 
@@ -1430,7 +1436,6 @@ func (br *DiscordBridge) buildMatrixMediaURL(mxc id.ContentURI, size int, authed
 		query["width"] = sizeStr
 		query["height"] = sizeStr
 		query["method"] = "scale"
-		query["animated"] = "true"
 	} else if !authed {
 		query["allow_redirect"] = "true"
 	}
@@ -1550,8 +1555,21 @@ func (br *DiscordBridge) serveMediaProxy(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+	size := parseMediaProxySize(r)
 	if br.DMA != nil && mxc.Homeserver == br.DMA.cfg.ServerName {
-		if url, expiresAt, err := br.DMA.getMediaURL(r.Context(), mxc.FileID); err == nil {
+		if mediaURL, expiresAt, err := br.DMA.getMediaURL(r.Context(), mxc.FileID); err == nil {
+			if size > 0 {
+				if parsed, err := url.Parse(mediaURL); err == nil {
+					query := parsed.Query()
+					for _, key := range []string{"name", "size", "lossless"} {
+						if value := r.URL.Query().Get(key); value != "" {
+							query.Set(key, value)
+						}
+					}
+					parsed.RawQuery = query.Encode()
+					mediaURL = parsed.String()
+				}
+			}
 			if expiresAt.IsZero() {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else if remaining := time.Until(expiresAt) - 5*time.Minute; remaining > 0 {
@@ -1559,11 +1577,10 @@ func (br *DiscordBridge) serveMediaProxy(w http.ResponseWriter, r *http.Request)
 			} else {
 				w.Header().Set("Cache-Control", "no-store")
 			}
-			http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+			http.Redirect(w, r, mediaURL, http.StatusTemporaryRedirect)
 			return
 		}
 	}
-	size := parseMediaProxySize(r)
 	reader, err := br.downloadMatrixProxyMedia(r.Context(), mxc, size)
 	if err != nil {
 		var redirectErr *mediaProxyRedirectError
