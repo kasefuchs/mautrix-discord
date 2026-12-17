@@ -33,19 +33,18 @@ func matrixEmojiName(alt, title string) string {
 }
 
 var discordLinkTextEscaper = strings.NewReplacer(
+	`\`, `\\`,
 	`[`, `\[`,
 	`]`, `\]`,
-	`(`, `\(`,
-	`)`, `\)`,
 )
 
 func escapeDiscordLinkText(text string) string {
-	return discordLinkTextEscaper.Replace(escapeDiscordMarkdown(text))
+	return discordLinkTextEscaper.Replace(text)
 }
 
 func matrixEmojiFallback(name string) string {
 	if name == "" {
 		name = "emoji"
 	}
-	return escapeDiscordMarkdown(":" + name + ":")
+	return escapeDiscordLinkText(":" + name + ":")
 }

@@ -45,6 +45,10 @@ func TestResolveMatrixSticker(t *testing.T) {
 	link = br.resolveMatrixSticker(content)
 	assert.True(t, strings.HasPrefix(link, `[Fox \[Donut\]](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/`))
 
+	content.Body = "neofox_googly_woozy"
+	link = br.resolveMatrixSticker(content)
+	assert.True(t, strings.HasPrefix(link, "[neofox_googly_woozy](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/"))
+
 	content.URL = "https://example.com/sticker.png"
 	assert.Equal(t, "", br.resolveMatrixSticker(content))
 

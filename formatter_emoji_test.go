@@ -18,9 +18,11 @@ func TestMatrixEmojiName(t *testing.T) {
 }
 
 func TestEscapeDiscordLinkText(t *testing.T) {
-	assert.Equal(t, `a\\b\[c\]\(d\)`, escapeDiscordLinkText(`a\b[c](d)`))
-	assert.Equal(t, `\*party\*`, escapeDiscordLinkText(`*party*`))
-	assert.Equal(t, `\<@123>`, escapeDiscordLinkText(`<@123>`))
+	assert.Equal(t, "neofox_googly_woozy", escapeDiscordLinkText("neofox_googly_woozy"))
+	assert.Equal(t, `a\\b\[c\](d)`, escapeDiscordLinkText(`a\b[c](d)`))
+	assert.Equal(t, `*party*`, escapeDiscordLinkText(`*party*`))
+	assert.Equal(t, `<@123>`, escapeDiscordLinkText(`<@123>`))
+	assert.Equal(t, ":neofox_googly_woozy:", matrixEmojiFallback("neofox_googly_woozy"))
 }
 
 func TestAppendEmojiQuery(t *testing.T) {
@@ -40,6 +42,10 @@ func TestResolveMatrixEmoji(t *testing.T) {
 	link := br.resolveMatrixEmoji(mxc, "party")
 	assert.Contains(t, link, "[party](https://bridge.example.com/mautrix-discord/avatar/example.com/abc/")
 	assert.Contains(t, link, "?lossless=true&name=party&size=48)")
+
+	link = br.resolveMatrixEmoji(mxc, "neofox_googly_woozy")
+	assert.Contains(t, link, "[neofox_googly_woozy](")
+	assert.NotContains(t, link, `\_`)
 
 	assert.Equal(t, ":party:", br.resolveMatrixEmoji(id.ContentURI{}, "party"))
 }

@@ -1391,6 +1391,149 @@ func (portal *Portal) sendMessageMetrics(evt *event.Event, err error, part strin
 	}
 }
 
+const maxMediaProxyThumbnailSize = 2048
+
+type mediaProxyRedirectError struct {
+	statusCode   int
+	location     string
+	cacheControl string
+}
+
+func (e *mediaProxyRedirectError) Error() string {
+	return fmt.Sprintf("media server returned redirect %d to %s", e.statusCode, e.location)
+}
+
+func isMediaProxyRedirectStatus(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
+	}
+}
+
+func parseMediaProxySize(r *http.Request) int {
+	size, err := strconv.Atoi(r.URL.Query().Get("size"))
+	if err != nil || size <= 0 {
+		return 0
+	}
+	if size > maxMediaProxyThumbnailSize {
+		return maxMediaProxyThumbnailSize
+	}
+	return size
+}
+
+func (br *DiscordBridge) buildMatrixMediaURL(mxc id.ContentURI, size int, authed bool) string {
+	query := map[string]string{}
+	if size > 0 {
+		sizeStr := strconv.Itoa(size)
+		query["width"] = sizeStr
+		query["height"] = sizeStr
+		query["method"] = "scale"
+		query["animated"] = "true"
+	} else if !authed {
+		query["allow_redirect"] = "true"
+	}
+	if authed {
+		if size > 0 {
+			return br.Bot.BuildURLWithQuery(mautrix.ClientURLPath{"v1", "media", "thumbnail", mxc.Homeserver, mxc.FileID}, query)
+		}
+		return br.Bot.BuildURLWithQuery(mautrix.ClientURLPath{"v1", "media", "download", mxc.Homeserver, mxc.FileID}, query)
+	}
+	if size > 0 {
+		return br.Bot.BuildURLWithQuery(mautrix.MediaURLPath{"v3", "thumbnail", mxc.Homeserver, mxc.FileID}, query)
+	}
+	return br.Bot.BuildURLWithQuery(mautrix.MediaURLPath{"v3", "download", mxc.Homeserver, mxc.FileID}, query)
+}
+
+func (br *DiscordBridge) fetchMatrixMediaURL(ctx context.Context, targetURL string, authed bool) (io.ReadCloser, error) {
+	baseClient := br.Bot.Client.Client
+	if baseClient == nil {
+		baseClient = &http.Client{Timeout: 180 * time.Second}
+	}
+	client := *baseClient
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	userAgent := br.Bot.UserAgent
+	if userAgent == "" {
+		userAgent = mautrix.DefaultUserAgent
+	}
+	req.Header.Set("User-Agent", userAgent+" (media proxy)")
+	if authed {
+		req.Header.Set("Authorization", "Bearer "+br.Bot.AccessToken)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if isMediaProxyRedirectStatus(resp.StatusCode) {
+		location := resp.Header.Get("Location")
+		cacheControl := resp.Header.Get("Cache-Control")
+		_ = resp.Body.Close()
+		if location == "" {
+			return nil, fmt.Errorf("media server returned status %d without Location header", resp.StatusCode)
+		}
+		nextURL, err := req.URL.Parse(location)
+		if err != nil {
+			return nil, fmt.Errorf("invalid media redirect location %q: %w", location, err)
+		}
+		return nil, &mediaProxyRedirectError{
+			statusCode:   resp.StatusCode,
+			location:     nextURL.String(),
+			cacheControl: cacheControl,
+		}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("media server returned status %d", resp.StatusCode)
+	}
+	return resp.Body, nil
+}
+
+func (br *DiscordBridge) downloadMatrixProxyMedia(ctx context.Context, mxc id.ContentURI, size int) (io.ReadCloser, error) {
+	if br.Bot == nil {
+		return nil, fmt.Errorf("bridge bot is not initialized")
+	}
+	authed := br.Bot.SpecVersions != nil && br.Bot.SpecVersions.ContainsGreaterOrEqual(mautrix.SpecV111)
+	var redirectErr *mediaProxyRedirectError
+	if size > 0 {
+		reader, err := br.fetchMatrixMediaURL(ctx, br.buildMatrixMediaURL(mxc, size, authed), authed)
+		if err == nil {
+			return reader, nil
+		}
+		if errors.As(err, &redirectErr) {
+			return nil, err
+		}
+		br.ZLog.Debug().Err(err).Str("mxc", mxc.String()).Int("size", size).Msg("Failed to download Matrix thumbnail, falling back to original media")
+		if authed {
+			reader, legacyErr := br.fetchMatrixMediaURL(ctx, br.buildMatrixMediaURL(mxc, size, false), false)
+			if legacyErr == nil {
+				return reader, nil
+			}
+			if errors.As(legacyErr, &redirectErr) {
+				return nil, legacyErr
+			}
+		}
+	}
+	reader, err := br.fetchMatrixMediaURL(ctx, br.buildMatrixMediaURL(mxc, 0, authed), authed)
+	if err != nil && authed {
+		if errors.As(err, &redirectErr) {
+			return nil, err
+		}
+		if legacyReader, legacyErr := br.fetchMatrixMediaURL(ctx, br.buildMatrixMediaURL(mxc, 0, false), false); legacyErr == nil {
+			return legacyReader, nil
+		} else if errors.As(legacyErr, &redirectErr) {
+			return nil, legacyErr
+		}
+	}
+	return reader, err
+}
+
 func (br *DiscordBridge) serveMediaProxy(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	mxc := id.ContentURI{
@@ -1420,12 +1563,22 @@ func (br *DiscordBridge) serveMediaProxy(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	reader, err := br.Bot.Download(mxc)
+	size := parseMediaProxySize(r)
+	reader, err := br.downloadMatrixProxyMedia(r.Context(), mxc, size)
 	if err != nil {
+		var redirectErr *mediaProxyRedirectError
+		if errors.As(err, &redirectErr) {
+			if redirectErr.cacheControl != "" {
+				w.Header().Set("Cache-Control", redirectErr.cacheControl)
+			}
+			http.Redirect(w, r, redirectErr.location, redirectErr.statusCode)
+			return
+		}
 		br.ZLog.Warn().Err(err).Msg("Failed to download media to proxy")
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	defer reader.Close()
 	buf := make([]byte, 32*1024)
 	n, err := io.ReadFull(reader, buf)
 	if err != nil && (!errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF)) {
